@@ -2,14 +2,21 @@
 // public/app.js - connects the Analyze form to the ContributeGuide backend.
 //
 // The form sends { url } to POST /api/analyze and shows the real response.
-// Loading, success, empty, and error states all live in index.html; this file
-// only switches between them and keeps the button safe from double clicks.
+// Each issue card can also ask POST /api/explain-issue for a beginner-friendly
+// AI explanation. Loading, success, empty, and error states all live in
+// index.html; this file switches between them and prevents duplicate requests.
 //
-// Browser JavaScript never calls GitHub directly and never imports sample data.
+// Browser JavaScript never calls GitHub or OpenRouter directly.
 // ============================================================================
 
 import { AnalysisError, MESSAGES, requestAnalysis } from './analysis.js';
-import { renderAnalysis } from './render.js';
+import { ExplanationError, EXPLAIN_MESSAGES, requestExplanation } from './explain.js';
+import {
+  renderAnalysis,
+  renderExplanationError,
+  renderExplanationLoading,
+  renderExplanationReady,
+} from './render.js';
 
 function requireElement(doc, id) {
   const element = doc.querySelector(`#${id}`);
@@ -21,13 +28,14 @@ function requireElement(doc, id) {
 
 /**
  * Start the page. Tests can pass a fake document and fake fetch; in the
- * browser the real global document and fetch are used. `requestTimeoutMs` is
- * optional and mostly useful in tests.
+ * browser the real global document and fetch are used. `requestTimeoutMs` and
+ * `explainTimeoutMs` are optional and mostly useful in tests.
  */
 export function initApp({
   document: doc = globalThis.document,
   fetchImpl = globalThis.fetch,
   requestTimeoutMs,
+  explainTimeoutMs,
 } = {}) {
   if (!doc) {
     throw new Error('A document is required to start ContributeGuide.');
@@ -94,6 +102,70 @@ export function initApp({
     setFormMessage(message, 'error');
   }
 
+  // Wire one issue card's "Explain this issue" button. Each issue has its own
+  // loading guard, panel, and retry button, so one card never blocks another.
+  function attachIssueExplainer(repository, issue, { button, label, panel }) {
+    let phase = 'idle'; // idle | loading | ready | error
+
+    async function runExplanation() {
+      if (phase === 'loading') return;
+
+      phase = 'loading';
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+      button.setAttribute('aria-expanded', 'true');
+      label.textContent = 'Explaining…';
+      renderExplanationLoading(doc, panel);
+
+      try {
+        const result = await requestExplanation(
+          { repository, issue },
+          fetchImpl,
+          { timeoutMs: explainTimeoutMs }
+        );
+        phase = 'ready';
+        renderExplanationReady(doc, panel, result.explanation);
+        label.textContent = 'Hide explanation';
+        button.setAttribute('aria-expanded', 'true');
+      } catch (error) {
+        phase = 'error';
+        const message =
+          error instanceof ExplanationError
+            ? error.message
+            : EXPLAIN_MESSAGES.unexpected;
+        renderExplanationError(doc, panel, message, runExplanation);
+        label.textContent = 'Try again';
+        button.setAttribute('aria-expanded', 'true');
+      } finally {
+        button.disabled = false;
+        button.setAttribute('aria-busy', 'false');
+      }
+    }
+
+    function toggleReadyExplanation() {
+      if (panel.hidden) {
+        panel.hidden = false;
+        label.textContent = 'Hide explanation';
+        button.setAttribute('aria-expanded', 'true');
+      } else {
+        panel.hidden = true;
+        label.textContent = 'Show explanation';
+        button.setAttribute('aria-expanded', 'false');
+      }
+    }
+
+    button.addEventListener('click', () => {
+      // A disabled button is already ignored by browsers; this guard also
+      // protects against duplicate clicks before the first state update.
+      if (phase === 'loading') return;
+      if (phase === 'ready') {
+        toggleReadyExplanation();
+        return;
+      }
+      return runExplanation();
+    });
+  }
+
   async function runAnalysis(url) {
     setLoading(true);
     loadingMessage.textContent = `Analyzing ${url}…`;
@@ -106,7 +178,10 @@ export function initApp({
 
     try {
       const analysis = await requestAnalysis(url, fetchImpl, { timeoutMs: requestTimeoutMs });
-      renderAnalysis(doc, analysis);
+      renderAnalysis(doc, analysis, {
+        setupExplainIssue: (issue, refs) =>
+          attachIssueExplainer(analysis.repository, issue, refs),
+      });
       loadingMessage.textContent = '';
       showView('results');
       setFormMessage(

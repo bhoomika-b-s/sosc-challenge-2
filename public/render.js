@@ -215,7 +215,7 @@ function createCommentCount(doc, count) {
   return wrap;
 }
 
-function createIssueCard(doc, issue) {
+function createIssueCard(doc, issue, { setupExplainIssue } = {}) {
   const card = createElement(doc, 'article', 'card issue-card');
 
   const meta = createElement(doc, 'div', 'issue-meta');
@@ -242,6 +242,38 @@ function createIssueCard(doc, issue) {
     card.append(labelList);
   }
 
+  if (typeof setupExplainIssue === 'function') {
+    const aiSection = createElement(doc, 'div', 'issue-ai');
+    const panelId = `issue-explanation-${issue.number}`;
+
+    const button = createElement(
+      doc,
+      'button',
+      'button button--secondary button--ai issue-explain-button'
+    );
+    button.setAttribute('type', 'button');
+    button.setAttribute('aria-expanded', 'false');
+    button.setAttribute('aria-busy', 'false');
+    button.setAttribute('aria-controls', panelId);
+
+    const icon = createIcon(doc, 'sparkles');
+    const label = createElement(doc, 'span', 'issue-explain-label', 'Explain this issue');
+    button.append(icon, label);
+
+    const panel = createElement(doc, 'div', 'ai-explanation');
+    panel.setAttribute('id', panelId);
+    panel.setAttribute('role', 'region');
+    panel.setAttribute('aria-label', `AI-generated explanation for issue #${issue.number}`);
+    panel.setAttribute('aria-live', 'polite');
+    panel.hidden = true;
+
+    // Let the page controller wire up clicks, loading, errors, and retries for
+    // this card. It is called once per issue while the card is being built.
+    setupExplainIssue(issue, { button, label, panel });
+    aiSection.append(button, panel);
+    card.append(aiSection);
+  }
+
   const footer = createElement(doc, 'div', 'issue-footer');
   const issueLink = createExternalLink(doc, issue.htmlUrl, 'Open issue on GitHub', 'text-link');
   issueLink.append(createIcon(doc, 'arrow-up-right'));
@@ -251,7 +283,7 @@ function createIssueCard(doc, issue) {
   return card;
 }
 
-function renderIssues(doc, issueData) {
+function renderIssues(doc, issueData, options = {}) {
   const grid = doc.querySelector('#issues-list');
   const summary = doc.querySelector('#issues-summary');
   grid.replaceChildren();
@@ -272,7 +304,61 @@ function renderIssues(doc, issueData) {
   summary.textContent = `Showing ${pluralize(issueData.items.length, 'open issue')} labeled "${issueData.labelUsed}".`;
 
   for (const issue of issueData.items) {
-    grid.append(createIssueCard(doc, issue));
+    grid.append(createIssueCard(doc, issue, options));
+  }
+}
+
+// ---------- AI explanation panel ----------
+
+// Show a small loading message inside the selected issue's AI panel.
+export function renderExplanationLoading(doc, panel) {
+  panel.hidden = false;
+  panel.className = 'ai-explanation ai-explanation--loading';
+
+  const status = createElement(doc, 'div', 'ai-status');
+  const spinner = createElement(doc, 'span', 'spinner spinner--small');
+  spinner.setAttribute('aria-hidden', 'true');
+  status.append(
+    spinner,
+    createElement(doc, 'p', 'ai-status-text', 'Asking the AI for a simple explanation…')
+  );
+  panel.replaceChildren(status);
+}
+
+// Show a successful AI explanation as plain text inside a clearly labelled
+// panel. The explanation is inserted with textContent, never as HTML.
+export function renderExplanationReady(doc, panel, explanation) {
+  panel.hidden = false;
+  panel.className = 'ai-explanation ai-explanation--ready';
+
+  const heading = createElement(doc, 'h4', 'ai-panel-title');
+  heading.append(createIcon(doc, 'sparkles'), doc.createTextNode('AI-generated explanation'));
+
+  const note = createElement(
+    doc,
+    'p',
+    'ai-note',
+    'AI can make mistakes. Check the issue and repository on GitHub before you start.'
+  );
+  const text = createElement(doc, 'div', 'ai-explanation-text', explanation);
+
+  panel.replaceChildren(heading, note, text);
+}
+
+// Show a friendly error and an optional retry button inside the AI panel.
+export function renderExplanationError(doc, panel, message, onRetry) {
+  panel.hidden = false;
+  panel.className = 'ai-explanation ai-explanation--error';
+
+  const title = createElement(doc, 'p', 'ai-error-title', 'Could not create an AI explanation');
+  const text = createElement(doc, 'p', 'ai-error-message', message);
+  panel.replaceChildren(title, text);
+
+  if (typeof onRetry === 'function') {
+    const retry = createElement(doc, 'button', 'button button--secondary ai-retry-button', 'Try again');
+    retry.setAttribute('type', 'button');
+    retry.addEventListener('click', () => onRetry());
+    panel.append(retry);
   }
 }
 
@@ -317,10 +403,11 @@ function renderRoadmap(doc, steps) {
 
 // ---------- Whole analysis ----------
 
-// Render one validated analysis object into the page.
-export function renderAnalysis(doc, analysis) {
+// Render one validated analysis object into the page. Pass setupExplainIssue
+// to add the optional AI button to each beginner-friendly issue card.
+export function renderAnalysis(doc, analysis, options = {}) {
   renderRepository(doc, analysis.repository);
   renderDocumentation(doc, analysis.documentation);
-  renderIssues(doc, analysis.issues);
+  renderIssues(doc, analysis.issues, options);
   renderRoadmap(doc, analysis.roadmap);
 }

@@ -2,6 +2,7 @@ import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as defaultGithub from './github.js';
+import * as defaultAi from './ai.js';
 import { getContributionRoadmap } from './roadmap.js';
 
 // In ES modules, "__dirname" does not exist by default. We rebuild it from
@@ -35,6 +36,20 @@ const STATUS_BY_REASON = {
   network_error: 502,
   timeout: 504,
   unexpected_response: 502,
+};
+
+// Turn the AI failure reasons from src/ai.js into HTTP status codes. The
+// OpenRouter key and raw provider errors never reach these responses.
+const AI_STATUS_BY_REASON = {
+  not_configured: 503,
+  auth_failed: 502,
+  rate_limit: 429,
+  model_unavailable: 502,
+  upstream_error: 502,
+  network_error: 502,
+  timeout: 504,
+  malformed_response: 502,
+  incomplete_response: 502,
 };
 
 // Check that the request body is a JSON object with a usable "url" field.
@@ -137,6 +152,23 @@ function sendGithubFailure(response, result) {
   return response.status(status).json({ ok: false, error: message });
 }
 
+// Send a failed result from src/ai.js as a clear JSON error response without
+// exposing provider details, request headers, or the server's API key.
+function sendAiFailure(response, result) {
+  const status = AI_STATUS_BY_REASON[result?.reason];
+
+  if (!status) {
+    return response.status(500).json({ ok: false, error: INTERNAL_ERROR });
+  }
+
+  const message =
+    typeof result.error === 'string' && result.error.trim() !== ''
+      ? result.error
+      : 'The AI explanation could not be generated right now. Please try again.';
+
+  return response.status(status).json({ ok: false, error: message });
+}
+
 /**
  * Build the Express app. Tests can pass a fake `github` object so they never
  * call the real GitHub API. When nothing is passed, the real functions from
@@ -145,6 +177,7 @@ function sendGithubFailure(response, result) {
  */
 export function createApp({
   github = defaultGithub,
+  ai = defaultAi,
   analysisTimeoutMs = DEFAULT_ANALYSIS_TIMEOUT_MS,
 } = {}) {
   const app = express();
@@ -213,6 +246,42 @@ export function createApp({
     } finally {
       // Clean up the deadline timer on success, failure, and timeout.
       clearTimeout(timerId);
+    }
+  });
+
+  // Explain one beginner-friendly GitHub issue in simple English using AI.
+  //
+  // Request body:  { repository, issueNumber?, title, description, labels?, issueUrl }
+  // Success body:  { ok: true, explanation, model }
+  app.post('/api/explain-issue', async (request, response) => {
+    // 1. Validate the issue details before contacting OpenRouter.
+    const input = defaultAi.readExplainIssue(request.body);
+    if (!input.ok) {
+      return response.status(400).json({ ok: false, error: input.error });
+    }
+
+    try {
+      // 2. The AI module owns the OpenRouter request, timeout, and API key.
+      const result = await ai.explainIssue(input.issue);
+      if (!result || result.ok !== true) {
+        return sendAiFailure(response, result);
+      }
+
+      if (typeof result.explanation !== 'string' || result.explanation.trim() === '') {
+        return response.status(502).json({
+          ok: false,
+          error: defaultAi.AI_MESSAGES.malformed,
+        });
+      }
+
+      const body = { ok: true, explanation: result.explanation.trim() };
+      if (typeof result.model === 'string' && result.model.trim() !== '') {
+        body.model = result.model.trim();
+      }
+      return response.json(body);
+    } catch {
+      // Never expose provider errors, stack traces, or API keys to the browser.
+      return response.status(500).json({ ok: false, error: INTERNAL_ERROR });
     }
   });
 

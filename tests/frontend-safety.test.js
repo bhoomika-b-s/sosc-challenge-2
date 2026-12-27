@@ -310,27 +310,31 @@ describe('Frontend - safe rendering of untrusted GitHub text', () => {
 // ---------- Frontend source and markup checks ----------
 
 describe('Frontend - source and markup safety', () => {
-  it('does not import sample data or call GitHub directly', async () => {
-    const [appSource, analysisSource, renderSource] = await Promise.all([
+  it('does not import sample data or call GitHub or OpenRouter directly', async () => {
+    const [appSource, analysisSource, explainSource, renderSource] = await Promise.all([
       readPublicFile('app.js'),
       readPublicFile('analysis.js'),
+      readPublicFile('explain.js'),
       readPublicFile('render.js'),
     ]);
-    const source = `${appSource}\n${analysisSource}\n${renderSource}`;
+    const source = `${appSource}\n${analysisSource}\n${explainSource}\n${renderSource}`;
 
     assert.doesNotMatch(source, /sample-data|sampleAnalysis/);
     assert.doesNotMatch(source, /api\.github\.com/i);
+    assert.doesNotMatch(source, /openrouter\.ai/i);
     assert.doesNotMatch(source, /https?:\/\/(?!github\.com|www\.github\.com|www\.w3\.org)/i);
     assert.match(analysisSource, /ANALYZE_ENDPOINT = '\/api\/analyze'/);
+    assert.match(explainSource, /EXPLAIN_ENDPOINT = '\/api\/explain-issue'/);
   });
 
   it('never uses unsafe HTML insertion, eval, or inline event handler attributes', async () => {
-    const [appSource, analysisSource, renderSource] = await Promise.all([
+    const [appSource, analysisSource, explainSource, renderSource] = await Promise.all([
       readPublicFile('app.js'),
       readPublicFile('analysis.js'),
+      readPublicFile('explain.js'),
       readPublicFile('render.js'),
     ]);
-    const source = `${appSource}\n${analysisSource}\n${renderSource}`;
+    const source = `${appSource}\n${analysisSource}\n${explainSource}\n${renderSource}`;
 
     for (const pattern of [
       /innerHTML/,
@@ -371,6 +375,7 @@ describe('Frontend - source and markup safety', () => {
     }
 
     assert.match(html, /<script src="app\.js" type="module"><\/script>/);
+    assert.ok(html.includes('id="icon-sparkles"'), 'index.html should contain the AI icon');
     assert.doesNotMatch(html, /sample-data|Preview mode|Sample data/);
     assert.doesNotMatch(html, /\son[a-z]+\s*=/i);
   });
@@ -389,11 +394,12 @@ describe('Frontend - source and markup safety', () => {
   });
 
   it('the frontend files contain no API keys, tokens, or secrets', async () => {
-    const files = ['index.html', 'app.js', 'analysis.js', 'render.js', 'styles.css'];
+    const files = ['index.html', 'app.js', 'analysis.js', 'explain.js', 'render.js', 'styles.css'];
     const sources = await Promise.all(files.map((file) => readPublicFile(file)));
 
     for (const source of sources) {
       assert.doesNotMatch(source, /gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}/);
+      assert.doesNotMatch(source, /sk-or-v1-[A-Za-z0-9_-]{10,}/);
       assert.doesNotMatch(source, /-----BEGIN [A-Z ]*PRIVATE KEY-----/);
       assert.doesNotMatch(source, /\b(api[_-]?key|access[_-]?token|client[_-]?secret)\s*[:=]\s*['"][^'"]+['"]/i);
     }
