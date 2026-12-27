@@ -97,6 +97,7 @@ describe('Frontend - successful analysis request', () => {
     assert.equal(calls[0].init.headers['Content-Type'], 'application/json');
     assert.equal(calls[0].init.headers.Accept, 'application/json');
     assert.deepEqual(JSON.parse(calls[0].init.body), { url: REPOSITORY_URL });
+    assert.ok(calls[0].init.signal instanceof AbortSignal);
   });
 
   it('displays the actual repository information and a link to GitHub', async () => {

@@ -276,6 +276,35 @@ describe('Frontend - safe rendering of untrusted GitHub text', () => {
       assert.equal(link.rel, 'noopener noreferrer');
     }
   });
+
+  it('keeps prototype-like language and label names on neutral safe styles', async () => {
+    const unusualLabels = ['constructor', '__proto__', 'toString'];
+    const body = makeAnalysis();
+    body.repository = makeRepository({ language: 'constructor' });
+    body.issues = {
+      labelUsed: 'good first issue',
+      items: [makeIssue({ labels: unusualLabels })],
+    };
+
+    const doc = startApp(async () => jsonResponse(body));
+    await submitForm(doc, REPOSITORY_URL);
+
+    const dot = byClass(elementById(doc, 'repo-overview'), 'language-dot')[0];
+    assert.equal(dot.style.backgroundColor, '#64748b');
+
+    const labels = byClass(elementById(doc, 'issues-list'), 'issue-label');
+    assert.deepEqual(
+      labels.map((label) => label.textContent),
+      unusualLabels
+    );
+    for (const label of labels) {
+      assert.ok(
+        label.className.split(/\s+/).includes('issue-label--neutral'),
+        `Expected a neutral style, got: ${label.className}`
+      );
+      assert.doesNotMatch(label.className, /\[object|native code/);
+    }
+  });
 });
 
 // ---------- Frontend source and markup checks ----------
@@ -344,6 +373,19 @@ describe('Frontend - source and markup safety', () => {
     assert.match(html, /<script src="app\.js" type="module"><\/script>/);
     assert.doesNotMatch(html, /sample-data|Preview mode|Sample data/);
     assert.doesNotMatch(html, /\son[a-z]+\s*=/i);
+  });
+
+  it('uses h2 for the welcome and error panels so headings do not skip a level', async () => {
+    const html = await readPublicFile('index.html');
+
+    assert.match(
+      html,
+      /id="welcome-state"[\s\S]*?<h2>No repository analyzed yet<\/h2>/
+    );
+    assert.match(
+      html,
+      /id="error-state"[\s\S]*?<h2>We couldn't analyze that repository<\/h2>/
+    );
   });
 
   it('the frontend files contain no API keys, tokens, or secrets', async () => {

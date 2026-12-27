@@ -187,21 +187,27 @@ const DEFAULT_RESULTS = {
 // throw). Unoverridden stages return the sample success results above.
 function makeFakeGithub(handlers = {}) {
   const calls = { fetchRepository: [], fetchDocumentation: [], fetchBeginnerIssues: [] };
+  const stageOptions = {
+    fetchRepository: [],
+    fetchDocumentation: [],
+    fetchBeginnerIssues: [],
+  };
   const order = [];
   const github = {};
 
   for (const stage of STAGES) {
-    github[stage] = async (url) => {
+    github[stage] = async (url, options) => {
       calls[stage].push(url);
+      stageOptions[stage].push(options);
       order.push(stage);
       if (Object.hasOwn(handlers, stage)) {
-        return handlers[stage](url);
+        return handlers[stage](url, options);
       }
       return DEFAULT_RESULTS[stage];
     };
   }
 
-  return { github, calls, order };
+  return { github, calls, stageOptions, order };
 }
 
 // The friendly error text from src/github.js for each failure reason.
@@ -234,6 +240,22 @@ describe('GET /api/health', () => {
       assert.match(response.headers.get('content-type'), /^application\/json/);
       assert.deepEqual(json, { status: 'ok', app: 'ContributeGuide' });
       assert.equal(order.length, 0);
+    });
+  });
+
+  it('sends basic security headers and hides the Express signature', async () => {
+    const { github } = makeFakeGithub();
+
+    await withServer(createApp({ github }), async (baseUrl) => {
+      const { response } = await request(baseUrl, '/api/health');
+
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('x-powered-by'), null);
+      assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+      assert.equal(
+        response.headers.get('referrer-policy'),
+        'strict-origin-when-cross-origin'
+      );
     });
   });
 });
@@ -286,6 +308,28 @@ describe('POST /api/analyze - successful analysis', () => {
       assert.deepEqual(json.roadmap, getContributionRoadmap());
       // Exactly the three GitHub stages, nothing extra.
       assert.deepEqual(order, STAGES);
+    });
+  });
+
+  it('passes one signal to every stage and clears the overall timer after success', async () => {
+    const { github, stageOptions, order } = makeFakeGithub();
+
+    await withServer(createApp({ github, analysisTimeoutMs: 200 }), async (baseUrl) => {
+      const { response, json } = await postJson(baseUrl, { url: REPO_URL });
+
+      assert.equal(response.status, 200);
+      assert.deepEqual(json, EXPECTED_SUCCESS_BODY);
+      assert.deepEqual(order, STAGES);
+
+      const signals = STAGES.map((stage) => stageOptions[stage][0].signal);
+      assert.ok(signals.every((signal) => signal instanceof AbortSignal));
+      assert.ok(signals.every((signal) => signal === signals[0]));
+      assert.ok(signals.every((signal) => signal.aborted === false));
+
+      // Wait past the deadline to prove the server timer was cleared. The
+      // signal from the finished request must stay un-aborted.
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      assert.equal(signals[0].aborted, false);
     });
   });
 });
@@ -570,6 +614,61 @@ describe('POST /api/analyze - GitHub failures', () => {
       assert.equal(response.status, 500);
       assert.deepEqual(json, { ok: false, error: INTERNAL_ERROR });
       assert.doesNotMatch(text, /BigInt|stack/i);
+    });
+  });
+
+  it('returns 504 with a friendly message when the whole analysis runs past its deadline', async () => {
+    // fetchRepository succeeds, but fetchDocumentation waits until the shared
+    // signal is aborted. The deadline must cancel it, skip later stages, and
+    // still answer the browser.
+    let activeSignal;
+    const { github, order } = makeFakeGithub({
+      fetchDocumentation: (url, options) => {
+        activeSignal = options.signal;
+        return new Promise((resolve, reject) => {
+          options.signal.addEventListener('abort', () => reject(options.signal.reason));
+        });
+      },
+    });
+
+    await withServer(createApp({ github, analysisTimeoutMs: 25 }), async (baseUrl) => {
+      const { response, json } = await postJson(baseUrl, { url: REPO_URL });
+
+      assert.equal(response.status, 504);
+      assert.match(response.headers.get('content-type'), /^application\/json/);
+      assert.deepEqual(json, {
+        ok: false,
+        error: 'The analysis took too long to finish. Please try again.',
+      });
+      assert.equal(activeSignal.aborted, true);
+      assert.deepEqual(order, ['fetchRepository', 'fetchDocumentation']);
+    });
+  });
+
+  it('does not start the next stage when the deadline fires as a stage finishes', async () => {
+    // fetchRepository ignores cancellation and reports success after the
+    // deadline aborts it. The route must still skip fetchDocumentation and
+    // fetchBeginnerIssues.
+    let stageSignal;
+    const { github, order } = makeFakeGithub({
+      fetchRepository: (url, options) => {
+        stageSignal = options.signal;
+        return new Promise((resolve) => {
+          options.signal.addEventListener('abort', () => resolve(SAMPLE_REPO_RESULT));
+        });
+      },
+    });
+
+    await withServer(createApp({ github, analysisTimeoutMs: 25 }), async (baseUrl) => {
+      const { response, json } = await postJson(baseUrl, { url: REPO_URL });
+
+      assert.equal(response.status, 504);
+      assert.deepEqual(json, {
+        ok: false,
+        error: 'The analysis took too long to finish. Please try again.',
+      });
+      assert.equal(stageSignal.aborted, true);
+      assert.deepEqual(order, ['fetchRepository']);
     });
   });
 });

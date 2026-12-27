@@ -96,6 +96,7 @@ function fail(reason, error) {
  * @param {object} [options] - Optional settings, mainly for tests.
  * @param {Function} [options.fetchImpl] - Replacement for the built-in fetch.
  * @param {number} [options.timeoutMs] - How long to wait before giving up.
+ * @param {AbortSignal} [options.signal] - Optional signal that cancels the request early.
  * @returns {Promise<object>} A success or failure result (see the top of this file).
  */
 export async function fetchRepository(input, options = {}) {
@@ -144,39 +145,61 @@ function contentsApiUrl(owner, repo, path) {
 async function requestGitHub(url, options = {}) {
   // Use the built-in fetch and a 10 second timeout, unless the caller passes
   // replacements. Tests pass a fake fetch so they never touch the real GitHub.
-  const { fetchImpl = fetch, timeoutMs = DEFAULT_TIMEOUT_MS } = options;
+  const {
+    fetchImpl = fetch,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    signal: outerSignal,
+  } = options;
 
-  // "signal" cancels the request automatically when time runs out.
-  const signal = AbortSignal.timeout(timeoutMs);
-
-  // Ask GitHub for the URL. "await" pauses this function until GitHub answers
-  // (or something goes wrong, such as being offline or running out of time).
-  let response;
-  try {
-    response = await fetchImpl(url, { headers: GITHUB_HEADERS, signal });
-  } catch (error) {
-    // fetch() throws when the connection fails or the timeout cancels it.
-    return handleFetchError(error, signal);
+  // If the overall analysis was already cancelled, do not start a new fetch.
+  if (outerSignal?.aborted) {
+    return fail('timeout', MESSAGES.timeout);
   }
 
-  // response.ok is true only for successful status codes (200-299).
-  if (!response.ok) {
-    return handleErrorStatus(response.status);
-  }
+  // One controller cancels the fetch and body read for this request. It is
+  // aborted by either the 10 second timeout or the overall analysis signal.
+  const controller = new AbortController();
+  const timerId = setTimeout(() => controller.abort(), timeoutMs);
+  const abortFromOuter = () => controller.abort();
+  outerSignal?.addEventListener('abort', abortFromOuter, { once: true });
 
-  // Read the response body as JSON. A timeout can still happen here if GitHub
-  // sent its headers but stalled while sending the data.
-  let data;
   try {
-    data = await response.json();
-  } catch {
-    if (signal.aborted) {
-      return fail('timeout', MESSAGES.timeout);
+    // Ask GitHub for the URL. "await" pauses this function until GitHub answers
+    // (or something goes wrong, such as being offline or running out of time).
+    let response;
+    try {
+      response = await fetchImpl(url, {
+        headers: GITHUB_HEADERS,
+        signal: controller.signal,
+      });
+    } catch (error) {
+      // fetch() throws when the connection fails or the request is cancelled.
+      return handleFetchError(error, controller.signal);
     }
-    return fail('unexpected_response', MESSAGES.unexpected);
-  }
 
-  return { ok: true, data };
+    // response.ok is true only for successful status codes (200-299).
+    if (!response.ok) {
+      return handleErrorStatus(response.status);
+    }
+
+    // Read the response body as JSON. A timeout can still happen here if GitHub
+    // sent its headers but stalled while sending the data.
+    let data;
+    try {
+      data = await response.json();
+    } catch {
+      if (controller.signal.aborted) {
+        return fail('timeout', MESSAGES.timeout);
+      }
+      return fail('unexpected_response', MESSAGES.unexpected);
+    }
+
+    return { ok: true, data };
+  } finally {
+    // Clean up both the per-request timer and the listener on the outer signal.
+    clearTimeout(timerId);
+    outerSignal?.removeEventListener('abort', abortFromOuter);
+  }
 }
 
 // Decide whether a failed fetch was a timeout or a connection problem.

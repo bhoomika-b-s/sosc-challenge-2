@@ -21,11 +21,13 @@ function requireElement(doc, id) {
 
 /**
  * Start the page. Tests can pass a fake document and fake fetch; in the
- * browser the real global document and fetch are used.
+ * browser the real global document and fetch are used. `requestTimeoutMs` is
+ * optional and mostly useful in tests.
  */
 export function initApp({
   document: doc = globalThis.document,
   fetchImpl = globalThis.fetch,
+  requestTimeoutMs,
 } = {}) {
   if (!doc) {
     throw new Error('A document is required to start ContributeGuide.');
@@ -103,7 +105,7 @@ export function initApp({
     );
 
     try {
-      const analysis = await requestAnalysis(url, fetchImpl);
+      const analysis = await requestAnalysis(url, fetchImpl, { timeoutMs: requestTimeoutMs });
       renderAnalysis(doc, analysis);
       loadingMessage.textContent = '';
       showView('results');

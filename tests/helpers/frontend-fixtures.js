@@ -107,9 +107,9 @@ export function makeAnalysis() {
 }
 
 // Start the real frontend controller against the fake document.
-export function startApp(fetchImpl) {
+export function startApp(fetchImpl, options = {}) {
   const doc = createTestDocument();
-  initApp({ document: doc, fetchImpl });
+  initApp({ document: doc, fetchImpl, ...options });
   return doc;
 }
 

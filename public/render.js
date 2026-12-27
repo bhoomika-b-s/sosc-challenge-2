@@ -87,7 +87,10 @@ function createStat(doc, iconOrDot, value, label) {
 
 function createLanguageStat(doc, language) {
   const dot = createElement(doc, 'span', 'language-dot');
-  dot.style.backgroundColor = LANGUAGE_COLORS[language] || '#64748b';
+  // Object.hasOwn keeps unusual names like "constructor" or "__proto__" from
+  // matching built-in object properties instead of our colour table.
+  const color = Object.hasOwn(LANGUAGE_COLORS, language) ? LANGUAGE_COLORS[language] : '#64748b';
+  dot.style.backgroundColor = color;
   dot.setAttribute('aria-hidden', 'true');
   return createStat(doc, dot, language || 'Not specified', 'language');
 }
@@ -231,7 +234,9 @@ function createIssueCard(doc, issue) {
   if (issue.labels.length > 0) {
     const labelList = createElement(doc, 'ul', 'label-list');
     for (const label of issue.labels) {
-      const tone = LABEL_TONES[label.toLowerCase()] || 'neutral';
+      // Labels come from GitHub, so check the table safely (see createLanguageStat).
+      const key = label.toLowerCase();
+      const tone = Object.hasOwn(LABEL_TONES, key) ? LABEL_TONES[key] : 'neutral';
       labelList.append(createElement(doc, 'li', `issue-label issue-label--${tone}`, label));
     }
     card.append(labelList);

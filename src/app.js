@@ -14,6 +14,12 @@ const publicFolder = path.join(currentFolder, '..', 'public');
 // traces or raw error details to the browser.
 const INTERNAL_ERROR = 'Something went wrong on the server. Please try again.';
 
+// Each GitHub request already stops after 10 seconds. A whole analysis makes
+// several requests in a row, so this is the most total time the API will wait
+// before answering with a timeout error.
+const DEFAULT_ANALYSIS_TIMEOUT_MS = 30_000;
+const ANALYSIS_TIMEOUT_ERROR = 'The analysis took too long to finish. Please try again.';
+
 // Turn the "reason" codes from src/github.js into HTTP status codes.
 //
 //   400 Bad Request        - the link is not a GitHub repository link
@@ -56,6 +62,64 @@ function readRepositoryUrl(body) {
   return { ok: true, url: body.url };
 }
 
+// Fetch the three GitHub stages in order. If a stage fails, stop there and
+// return its failure result so the route can choose the right HTTP status.
+// The shared signal stops the active request and later stages on timeout.
+async function analyzeRepository(url, github, signal) {
+  if (signal.aborted) {
+    return null;
+  }
+
+  const repositoryResult = await github.fetchRepository(url, { signal });
+  if (signal.aborted) {
+    return null;
+  }
+  if (!repositoryResult.ok) {
+    return { ok: false, failure: repositoryResult };
+  }
+
+  // A missing README or CONTRIBUTING comes back as ok: true, so it does not
+  // stop the analysis.
+  const documentationResult = await github.fetchDocumentation(url, { signal });
+  if (signal.aborted) {
+    return null;
+  }
+  if (!documentationResult.ok) {
+    return { ok: false, failure: documentationResult };
+  }
+
+  // "No matching issues" also comes back as ok: true with an empty list.
+  const issuesResult = await github.fetchBeginnerIssues(url, { signal });
+  if (signal.aborted) {
+    return null;
+  }
+  if (!issuesResult.ok) {
+    return { ok: false, failure: issuesResult };
+  }
+
+  const issues = {
+    labelUsed: issuesResult.labelUsed,
+    items: issuesResult.issues,
+  };
+  if (issuesResult.message) {
+    issues.message = issuesResult.message;
+  }
+
+  return {
+    ok: true,
+    body: {
+      ok: true,
+      repository: repositoryResult.repo,
+      documentation: {
+        readme: documentationResult.readme,
+        contributing: documentationResult.contributing,
+      },
+      issues,
+      roadmap: getContributionRoadmap(),
+    },
+  };
+}
+
 // Send a failed result from src/github.js as a clear JSON error response.
 // Unknown reasons become a generic 500 so internal details never leak out.
 function sendGithubFailure(response, result) {
@@ -76,10 +140,23 @@ function sendGithubFailure(response, result) {
 /**
  * Build the Express app. Tests can pass a fake `github` object so they never
  * call the real GitHub API. When nothing is passed, the real functions from
- * src/github.js are used.
+ * src/github.js are used. `analysisTimeoutMs` is optional and mostly useful
+ * in tests.
  */
-export function createApp({ github = defaultGithub } = {}) {
+export function createApp({
+  github = defaultGithub,
+  analysisTimeoutMs = DEFAULT_ANALYSIS_TIMEOUT_MS,
+} = {}) {
   const app = express();
+
+  // Do not advertise the server software, and ask browsers not to guess file
+  // types or send full page addresses to other websites.
+  app.disable('x-powered-by');
+  app.use((request, response, next) => {
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
 
   // Serve everything inside public/ (index.html, styles.css, app.js) to the browser.
   app.use(express.static(publicFolder));
@@ -106,52 +183,36 @@ export function createApp({ github = defaultGithub } = {}) {
       return response.status(400).json({ ok: false, error: input.error });
     }
 
+    // 2. Give this analysis one abort controller, shared by every GitHub
+    //    request. When the overall deadline expires, it cancels the active
+    //    request and stops any later stage from starting.
+    const controller = new AbortController();
+    const timerId = setTimeout(() => controller.abort(), analysisTimeoutMs);
+
     try {
-      // 2. Validate the link and fetch the repository. If this fails, stop:
-      //    there is no point asking GitHub for files or issues.
-      const repositoryResult = await github.fetchRepository(input.url);
-      if (!repositoryResult.ok) {
-        return sendGithubFailure(response, repositoryResult);
+      const result = await analyzeRepository(input.url, github, controller.signal);
+
+      if (controller.signal.aborted) {
+        return response.status(504).json({ ok: false, error: ANALYSIS_TIMEOUT_ERROR });
       }
 
-      // 3. Fetch README + CONTRIBUTING. A missing document comes back as
-      //    ok: true with found: false, so it does not stop the analysis.
-      const documentationResult = await github.fetchDocumentation(input.url);
-      if (!documentationResult.ok) {
-        return sendGithubFailure(response, documentationResult);
+      if (!result.ok) {
+        return sendGithubFailure(response, result.failure);
       }
 
-      // 4. Fetch beginner-friendly issues. "No matching issues" also comes
-      //    back as ok: true with an empty list, so it does not stop here.
-      const issuesResult = await github.fetchBeginnerIssues(input.url);
-      if (!issuesResult.ok) {
-        return sendGithubFailure(response, issuesResult);
-      }
-
-      // 5. Put the real function outputs into one clean response. The issues
+      // 3. Put the real function outputs into one clean response. The issues
       //    object is shaped as { labelUsed, items, message? } so the frontend
       //    can display a list plus its heading.
-      const issues = {
-        labelUsed: issuesResult.labelUsed,
-        items: issuesResult.issues,
-      };
-      if (issuesResult.message) {
-        issues.message = issuesResult.message;
-      }
-
-      return response.json({
-        ok: true,
-        repository: repositoryResult.repo,
-        documentation: {
-          readme: documentationResult.readme,
-          contributing: documentationResult.contributing,
-        },
-        issues,
-        roadmap: getContributionRoadmap(),
-      });
+      return response.json(result.body);
     } catch {
+      if (controller.signal.aborted) {
+        return response.status(504).json({ ok: false, error: ANALYSIS_TIMEOUT_ERROR });
+      }
       // Never expose the error message or stack trace to the browser.
       return response.status(500).json({ ok: false, error: INTERNAL_ERROR });
+    } finally {
+      // Clean up the deadline timer on success, failure, and timeout.
+      clearTimeout(timerId);
     }
   });
 

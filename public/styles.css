@@ -802,6 +802,8 @@ a {
   height: 28px;
 }
 
+/* The welcome and error panels use h2; empty issue cards use h3. Both look the same. */
+.empty-state h2,
 .empty-state h3 {
   margin: 0;
   color: var(--color-text);

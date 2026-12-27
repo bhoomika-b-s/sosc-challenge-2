@@ -457,6 +457,104 @@ describe('fetchRepository - network failures and timeouts', () => {
     assert.equal(calls[0].options.signal.aborted, true);
   });
 
+  it('aborts an active fetch when the outer analysis signal is aborted', async () => {
+    const outer = new AbortController();
+    const { fetchImpl, calls } = makeFetch(
+      (url, options) =>
+        new Promise((resolve, reject) => {
+          options.signal.addEventListener('abort', () => reject(options.signal.reason));
+        })
+    );
+
+    const pending = fetchRepository('https://github.com/facebook/react', {
+      fetchImpl,
+      signal: outer.signal,
+    });
+    await Promise.resolve();
+    assert.equal(calls.length, 1);
+    outer.abort();
+    const result = await pending;
+
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, 'timeout');
+    assert.match(result.error, /took too long to respond/i);
+    assert.equal(calls[0].options.signal.aborted, true);
+  });
+
+  it('keeps the individual request timeout when an outer signal is supplied', async () => {
+    const outer = new AbortController();
+    const { fetchImpl, calls } = makeFetch(
+      (url, options) =>
+        new Promise((resolve, reject) => {
+          options.signal.addEventListener('abort', () => reject(options.signal.reason));
+        })
+    );
+
+    const result = await fetchRepository('https://github.com/facebook/react', {
+      fetchImpl,
+      timeoutMs: 25,
+      signal: outer.signal,
+    });
+
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, 'timeout');
+    assert.match(result.error, /took too long to respond/i);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].options.signal.aborted, true);
+    assert.equal(outer.signal.aborted, false);
+  });
+
+  it('does not start a fetch when the outer signal is already aborted', async () => {
+    const outer = new AbortController();
+    outer.abort();
+    const { fetchImpl, calls } = makeFetch(() => {
+      throw new Error('fetch should not be called after cancellation');
+    });
+
+    const result = await fetchRepository('https://github.com/facebook/react', {
+      fetchImpl,
+      signal: outer.signal,
+    });
+
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, 'timeout');
+    assert.equal(calls.length, 0);
+  });
+
+  it('cleans up the timeout timer and outer abort listener after success and failure', async () => {
+    const successOuter = new AbortController();
+    const successFetch = makeFetch(() => fakeResponse(sampleApiRepo()));
+    const success = await fetchRepository('https://github.com/facebook/react', {
+      fetchImpl: successFetch.fetchImpl,
+      timeoutMs: 25,
+      signal: successOuter.signal,
+    });
+
+    assert.equal(success.ok, true);
+    const successSignal = successFetch.calls[0].options.signal;
+    assert.equal(successSignal.aborted, false);
+
+    const failureOuter = new AbortController();
+    const failureFetch = makeFetch(() => fakeResponse({ message: 'error' }, 500));
+    const failure = await fetchRepository('https://github.com/facebook/react', {
+      fetchImpl: failureFetch.fetchImpl,
+      timeoutMs: 25,
+      signal: failureOuter.signal,
+    });
+
+    assert.equal(failure.ok, false);
+    const failureSignal = failureFetch.calls[0].options.signal;
+    assert.equal(failureSignal.aborted, false);
+
+    // Wait past both timers, then abort both outer controllers. If the timers
+    // or abort listeners were still attached, these signals would abort.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    successOuter.abort();
+    failureOuter.abort();
+    assert.equal(successSignal.aborted, false);
+    assert.equal(failureSignal.aborted, false);
+  });
+
   it('recognises the TimeoutError that fetch throws after a timeout', async () => {
     const timeoutError = new DOMException('The operation was aborted due to timeout', 'TimeoutError');
     const { fetchImpl } = makeFetch(() => {

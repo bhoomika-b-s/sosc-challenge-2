@@ -5,6 +5,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { MESSAGES } from '../public/analysis.js';
 import { byClass, deferred, jsonResponse } from './helpers/fake-dom.js';
 import {
   NO_ISSUES_MESSAGE,
@@ -114,6 +115,53 @@ describe('Frontend - loading state', () => {
       results: false,
     });
     assert.match(elementById(doc, 'form-message').className, /form-message--error/);
+  });
+
+  it('stops waiting after a timeout, shows a friendly message, and allows a retry', async () => {
+    let calls = 0;
+    const doc = startApp(
+      (url, init) => {
+        calls += 1;
+        if (calls === 1) {
+          // Like a real fetch, this first request only ends when the timeout
+          // aborts the signal passed to it.
+          return new Promise((resolve, reject) => {
+            init.signal.addEventListener('abort', () => {
+              reject(new DOMException('The operation was aborted.', 'AbortError'));
+            });
+          });
+        }
+        return Promise.resolve(jsonResponse(makeAnalysis()));
+      },
+      { requestTimeoutMs: 20 }
+    );
+
+    await submitForm(doc, REPOSITORY_URL);
+
+    assert.equal(calls, 1);
+    assert.equal(elementById(doc, 'error-message').textContent, MESSAGES.timeout);
+    assert.equal(elementById(doc, 'form-message').textContent, MESSAGES.timeout);
+    assert.match(elementById(doc, 'form-message').className, /form-message--error/);
+    assert.equal(elementById(doc, 'analyze-button').disabled, false);
+    assert.equal(elementById(doc, 'analyze-button').getAttribute('aria-busy'), 'false');
+    assert.deepEqual(visibleStates(doc), {
+      welcome: false,
+      loading: false,
+      error: true,
+      results: false,
+    });
+
+    // The page is not stuck: a second try works without refreshing.
+    await submitForm(doc, REPOSITORY_URL);
+
+    assert.equal(calls, 2);
+    assert.deepEqual(visibleStates(doc), {
+      welcome: false,
+      loading: false,
+      error: false,
+      results: true,
+    });
+    assert.match(elementById(doc, 'repo-overview').textContent, /acme-org \/ rocket/);
   });
 });
 

@@ -9,8 +9,13 @@
 
 export const ANALYZE_ENDPOINT = '/api/analyze';
 
+// If our own server never answers, stop waiting after this many milliseconds
+// and show a friendly error instead of leaving the page loading forever.
+export const REQUEST_TIMEOUT_MS = 45_000;
+
 export const MESSAGES = {
   connection: 'Could not connect to the server. Check your internet connection and try again.',
+  timeout: 'The analysis took too long to finish. Please try again.',
   server: 'The server could not analyze that repository right now. Please try again.',
   unexpected: 'The server sent an unexpected response. Please try again.',
   missingUrl: 'Please paste a GitHub repository link.',
@@ -265,52 +270,72 @@ export function validateAnalysis(raw) {
 // ---------- Backend request ----------
 
 // Send the repository URL to POST /api/analyze and return validated data.
-// Every failure becomes an AnalysisError with a friendly message.
-export async function requestAnalysis(url, fetchImpl = globalThis.fetch) {
+// Every failure becomes an AnalysisError with a friendly message. The request
+// is aborted if the server does not answer before `timeoutMs`.
+export async function requestAnalysis(
+  url,
+  fetchImpl = globalThis.fetch,
+  { timeoutMs = REQUEST_TIMEOUT_MS } = {}
+) {
   if (typeof fetchImpl !== 'function') {
     throw new AnalysisError(MESSAGES.server);
   }
 
-  let response;
-  try {
-    response = await fetchImpl(ANALYZE_ENDPOINT, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({ url }),
-    });
-  } catch {
-    throw new AnalysisError(MESSAGES.connection);
-  }
-
-  if (!response || typeof response.json !== 'function') {
-    throw new AnalysisError(MESSAGES.unexpected);
-  }
-
-  let data;
-  try {
-    data = await response.json();
-  } catch {
-    throw new AnalysisError(response.ok ? MESSAGES.unexpected : MESSAGES.server);
-  }
-
-  if (!response.ok) {
-    const message =
-      isPlainObject(data) && isNonEmptyString(data.error) ? data.error : MESSAGES.server;
-    throw new AnalysisError(message);
-  }
-
-  if (!isPlainObject(data) || data.ok !== true) {
-    const message =
-      isPlainObject(data) && isNonEmptyString(data.error) ? data.error : MESSAGES.unexpected;
-    throw new AnalysisError(message);
-  }
+  const controller = new AbortController();
+  let timedOut = false;
+  const timerId = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
 
   try {
-    return validateAnalysis(data);
-  } catch {
-    throw new AnalysisError(MESSAGES.unexpected);
+    let response;
+    try {
+      response = await fetchImpl(ANALYZE_ENDPOINT, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({ url }),
+        signal: controller.signal,
+      });
+    } catch {
+      throw new AnalysisError(timedOut ? MESSAGES.timeout : MESSAGES.connection);
+    }
+
+    if (!response || typeof response.json !== 'function') {
+      throw new AnalysisError(MESSAGES.unexpected);
+    }
+
+    let data;
+    try {
+      data = await response.json();
+    } catch {
+      if (timedOut) {
+        throw new AnalysisError(MESSAGES.timeout);
+      }
+      throw new AnalysisError(response.ok ? MESSAGES.unexpected : MESSAGES.server);
+    }
+
+    if (!response.ok) {
+      const message =
+        isPlainObject(data) && isNonEmptyString(data.error) ? data.error : MESSAGES.server;
+      throw new AnalysisError(message);
+    }
+
+    if (!isPlainObject(data) || data.ok !== true) {
+      const message =
+        isPlainObject(data) && isNonEmptyString(data.error) ? data.error : MESSAGES.unexpected;
+      throw new AnalysisError(message);
+    }
+
+    try {
+      return validateAnalysis(data);
+    } catch {
+      throw new AnalysisError(MESSAGES.unexpected);
+    }
+  } finally {
+    clearTimeout(timerId);
   }
 }

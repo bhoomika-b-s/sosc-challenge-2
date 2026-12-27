@@ -215,7 +215,7 @@ export function createTestDocument() {
     className: 'empty-state welcome-state',
   });
   welcomeState.append(
-    doc.addElement('h3', { text: 'No repository analyzed yet' }),
+    doc.addElement('h2', { text: 'No repository analyzed yet' }),
     doc.addElement('p', {
       text: 'Paste a public GitHub repository link above and choose Analyze repository.',
     })
