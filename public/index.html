@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ContributeGuide — Your first open-source contribution, step by step</title>
+    <meta
+      name="description"
+      content="ContributeGuide helps beginners make their first open-source contribution: analyze a public GitHub repository, preview its docs, find beginner-friendly issues, and follow a simple roadmap."
+    />
+    <meta name="theme-color" content="#4f46e5" />
+    <!-- Small inline favicon, so the browser does not request a missing file. -->
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3Qgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiByeD0iOCIgZmlsbD0iIzRmNDZlNSIvPjx0ZXh0IHg9IjE2IiB5PSIyMSIgZm9udC1mYW1pbHk9IkFyaWFsLCBzYW5zLXNlcmlmIiBmb250LXNpemU9IjExIiBmb250LXdlaWdodD0iNzAwIiBmaWxsPSIjZmZmZmZmIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj4mbHQ7LyZndDs8L3RleHQ+PC9zdmc+"
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <!-- Icon library. Each <symbol> is a reusable drawing, used via <use href="#icon-name">. -->
+    <svg xmlns="http://www.w3.org/2000/svg" class="icon-sprite" aria-hidden="true" focusable="false">
+      <symbol id="icon-link" viewBox="0 0 24 24">
+        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+      </symbol>
+      <symbol id="icon-arrow-right" viewBox="0 0 24 24">
+        <path d="M5 12h14" />
+        <path d="m12 5 7 7-7 7" />
+      </symbol>
+      <symbol id="icon-arrow-up-right" viewBox="0 0 24 24">
+        <path d="M7 7h10v10" />
+        <path d="M7 17 17 7" />
+      </symbol>
+      <symbol id="icon-star" viewBox="0 0 24 24">
+        <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+      </symbol>
+      <symbol id="icon-scale" viewBox="0 0 24 24">
+        <path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z" />
+        <path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z" />
+        <path d="M7 21h10" />
+        <path d="M12 3v18" />
+        <path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2" />
+      </symbol>
+      <symbol id="icon-book" viewBox="0 0 24 24">
+        <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
+        <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+      </symbol>
+      <symbol id="icon-file" viewBox="0 0 24 24">
+        <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z" />
+        <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+        <path d="M16 13H8" />
+        <path d="M16 17H8" />
+        <path d="M10 9H8" />
+      </symbol>
+      <symbol id="icon-comment" viewBox="0 0 24 24">
+        <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
+      </symbol>
+      <symbol id="icon-info" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10" />
+        <path d="M12 16v-4" />
+        <path d="M12 8h.01" />
+      </symbol>
+      <symbol id="icon-issue" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10" />
+        <circle cx="12" cy="12" r="1" />
+      </symbol>
+    </svg>
+
+    <a class="skip-link" href="#main">Skip to main content</a>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="/">
+          <span class="brand-mark" aria-hidden="true">&lt;/&gt;</span>
+          ContributeGuide
+        </a>
+        <span class="header-tag">Beginner-friendly open source guide</span>
+      </div>
+    </header>
+
+    <main id="main">
+      <!-- Hero: what the app does + the repository URL form -->
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="container">
+          <div class="hero-inner">
+            <p class="eyebrow">Your first open-source contribution starts here</p>
+            <h1 id="hero-title">
+              Your first open-source contribution,
+              <span class="highlight">step by step.</span>
+            </h1>
+            <p class="hero-lead">
+              Paste a public GitHub repository link. ContributeGuide shows you what the
+              project is about, what its docs say, which issues welcome beginners, and
+              how to make your first pull request.
+            </p>
+
+            <form id="analyze-form" class="analyze-form" novalidate>
+              <label class="form-label" for="repo-url">GitHub repository URL</label>
+              <div class="form-row">
+                <div class="input-wrap">
+                  <svg class="icon input-icon" aria-hidden="true">
+                    <use href="#icon-link"></use>
+                  </svg>
+                  <input
+                    id="repo-url"
+                    name="repo-url"
+                    type="url"
+                    class="text-input"
+                    placeholder="https://github.com/owner/repo"
+                    autocomplete="off"
+                    spellcheck="false"
+                    aria-describedby="url-help"
+                  />
+                </div>
+                <button type="submit" class="button button--primary">
+                  Analyze repository
+                  <svg class="icon" aria-hidden="true">
+                    <use href="#icon-arrow-right"></use>
+                  </svg>
+                </button>
+              </div>
+              <p id="url-help" class="form-help">
+                Public repositories only. Copy the link from your browser's address bar
+                while viewing the repository.
+              </p>
+              <p id="form-message" class="form-message" role="status" aria-live="polite" hidden></p>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- Results: everything below is filled by app.js from sample data -->
+      <section class="results" aria-label="Repository analysis preview">
+        <div class="container">
+          <p class="demo-banner">
+            <svg class="icon" aria-hidden="true">
+              <use href="#icon-info"></use>
+            </svg>
+            <span>
+              <strong>Preview mode:</strong> this page is showing sample data for design
+              review. Live GitHub analysis will be connected in a later step — nothing is
+              fetched from GitHub yet.
+            </span>
+          </p>
+
+          <!-- Repository Analyzer -->
+          <div id="repo-overview"></div>
+
+          <!-- Documentation Reader -->
+          <section class="results-section" aria-labelledby="docs-title">
+            <div class="section-heading">
+              <h2 id="docs-title">Documentation</h2>
+              <p>A quick plain-text look at the project's README and contribution guide.</p>
+            </div>
+            <div id="docs-grid" class="docs-grid"></div>
+          </section>
+
+          <!-- Beginner Issue Finder -->
+          <section class="results-section" aria-labelledby="issues-title">
+            <div class="section-heading">
+              <h2 id="issues-title">Beginner-friendly issues</h2>
+              <p id="issues-summary"></p>
+            </div>
+            <div id="issues-list" class="issues-grid"></div>
+          </section>
+
+          <!-- Contribution Roadmap -->
+          <section class="results-section" aria-labelledby="roadmap-title">
+            <div class="section-heading">
+              <h2 id="roadmap-title">Your contribution roadmap</h2>
+              <p>
+                Eight small steps from your first look at the repository to your first
+                merged pull request.
+              </p>
+            </div>
+            <div class="card roadmap-card">
+              <ol id="roadmap-list" class="roadmap-list"></ol>
+            </div>
+          </section>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <p>ContributeGuide — built for first-time open-source contributors.</p>
+        <p>SOSC Technical Challenge 2</p>
+      </div>
+    </footer>
+
+    <script src="app.js" type="module"></script>
+  </body>
+</html>
