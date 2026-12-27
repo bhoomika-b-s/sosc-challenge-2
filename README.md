@@ -37,6 +37,14 @@ ID, title, explanation, action, and completion hint, with unit tests in
 `tests/roadmap.test.js`. The roadmap is not connected to the page or to an
 Express route yet.
 
+Step 7 complete: `src/app.js` now serves a small JSON API. `GET /api/health`
+confirms the server is running, and `POST /api/analyze` accepts
+`{ "url": "https://github.com/owner/repo" }` and returns the repository,
+documentation, beginner-friendly issues, and roadmap from the existing
+functions. Errors use clear messages and suitable HTTP status codes.
+`tests/app.test.js` tests the routes offline with a fake GitHub. The page still
+shows the Step 1 sample data; connecting it to this API is a later step.
+
 ## How to run
 
 You need Node.js 20 or newer.
