@@ -1,0 +1,5 @@
+# Dependencies installed by npm (can always be restored with "npm install")
+node_modules/
+
+# Local secrets such as API tokens (never commit this file)
+.env
