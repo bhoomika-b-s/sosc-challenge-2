@@ -670,7 +670,8 @@ describe('Static frontend files', () => {
     { path: '/index.html', file: 'index.html', contentType: /^text\/html/ },
     { path: '/styles.css', file: 'styles.css', contentType: /^text\/css/ },
     { path: '/app.js', file: 'app.js', contentType: /javascript/ },
-    { path: '/sample-data.js', file: 'sample-data.js', contentType: /javascript/ },
+    { path: '/analysis.js', file: 'analysis.js', contentType: /javascript/ },
+    { path: '/render.js', file: 'render.js', contentType: /javascript/ },
   ];
 
   for (const { path: pathname, file, contentType } of staticFiles) {
@@ -689,6 +690,17 @@ describe('Static frontend files', () => {
       });
     });
   }
+
+  it('no longer serves the Step 1 sample data file', async () => {
+    const { github, order } = makeFakeGithub();
+
+    await withServer(createApp({ github }), async (baseUrl) => {
+      const { response } = await request(baseUrl, '/sample-data.js');
+
+      assert.equal(response.status, 404);
+      assert.equal(order.length, 0);
+    });
+  });
 
   it('still serves the page for an unknown static path without calling GitHub', async () => {
     const { github, order } = makeFakeGithub();

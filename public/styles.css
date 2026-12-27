@@ -343,6 +343,17 @@ a {
   transform: translateY(1px);
 }
 
+.button:disabled {
+  cursor: not-allowed;
+  opacity: 0.72;
+  box-shadow: none;
+  transform: none;
+}
+
+.button--loading .icon {
+  animation: spin 0.9s linear infinite;
+}
+
 .button--secondary {
   height: auto;
   padding: 9px 16px;
@@ -370,29 +381,24 @@ a {
   background: var(--color-info-bg);
   color: var(--color-info-text);
   font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.form-message--error {
+  border-color: #f3c4c4;
+  background: #fdecec;
+  color: #9f1c12;
+}
+
+.form-message--success {
+  border-color: #bfe6d1;
+  background: var(--color-success-bg);
+  color: var(--color-success-text);
 }
 
 /* ---------- 5. Results + repo overview ---------- */
 .results {
   padding: 36px 0 64px;
-}
-
-.demo-banner {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  margin: 0 0 24px;
-  padding: 14px 16px;
-  background: var(--color-warning-bg);
-  border: 1px solid var(--color-warning-border);
-  border-radius: var(--radius);
-  color: var(--color-warning-text);
-  font-size: 0.92rem;
-}
-
-.demo-banner .icon {
-  margin-top: 2px;
-  color: #b7791f;
 }
 
 .card {
@@ -471,10 +477,10 @@ a {
   white-space: nowrap;
 }
 
-.chip--sample {
-  background: var(--color-warning-bg);
-  border: 1px solid var(--color-warning-border);
-  color: var(--color-warning-text);
+.chip--live {
+  background: var(--color-primary-soft);
+  border: 1px solid #dbe1ff;
+  color: var(--color-primary-dark);
 }
 
 .chip--found {
@@ -719,6 +725,7 @@ a {
   font-size: 1.02rem;
   line-height: 1.4;
   letter-spacing: -0.005em;
+  overflow-wrap: anywhere;
 }
 
 .issue-title a {
@@ -730,6 +737,15 @@ a {
   color: var(--color-primary);
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+.issue-description {
+  margin: 0;
+  color: var(--color-text-soft);
+  font-size: 0.9rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .label-list {
@@ -744,11 +760,13 @@ a {
 .issue-label {
   display: inline-flex;
   align-items: center;
+  max-width: 100%;
   padding: 3px 10px;
   border-radius: 999px;
   font-size: 0.76rem;
   font-weight: 600;
   line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .issue-label--green { background: #e6f6ee; color: #0f7b4f; }
@@ -794,6 +812,51 @@ a {
   max-width: 48ch;
   margin: 0;
   font-size: 0.92rem;
+  overflow-wrap: anywhere;
+}
+
+.welcome-state p,
+.error-state p {
+  max-width: 60ch;
+}
+
+/* Loading indicator shown in the results area while GitHub is being read. */
+.loading-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 56px 24px;
+  text-align: center;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  color: var(--color-muted);
+}
+
+.loading-message {
+  max-width: 60ch;
+  margin: 0;
+  color: var(--color-text-soft);
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.spinner {
+  display: inline-block;
+  width: 34px;
+  height: 34px;
+  border: 3px solid var(--color-border);
+  border-top-color: var(--color-primary);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 /* ---------- 8. Roadmap ---------- */
@@ -867,6 +930,24 @@ a {
   margin: 0 0 8px;
   color: var(--color-text-soft);
   font-size: 0.93rem;
+}
+
+.roadmap-action,
+.roadmap-hint {
+  max-width: 68ch;
+  margin: 0 0 6px;
+  color: var(--color-text-soft);
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+
+.roadmap-hint {
+  margin-bottom: 0;
+}
+
+.roadmap-label {
+  font-weight: 650;
+  color: var(--color-text);
 }
 
 .roadmap-content .text-link:last-child {

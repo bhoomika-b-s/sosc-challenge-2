@@ -113,8 +113,13 @@
                     aria-describedby="url-help"
                   />
                 </div>
-                <button type="submit" class="button button--primary">
-                  Analyze repository
+                <button
+                  id="analyze-button"
+                  type="submit"
+                  class="button button--primary"
+                  aria-busy="false"
+                >
+                  <span id="analyze-button-label">Analyze repository</span>
                   <svg class="icon" aria-hidden="true">
                     <use href="#icon-arrow-right"></use>
                   </svg>
@@ -130,54 +135,74 @@
         </div>
       </section>
 
-      <!-- Results: everything below is filled by app.js from sample data -->
-      <section class="results" aria-label="Repository analysis preview">
+      <!-- Results: app.js switches between these states and fills in the real API data -->
+      <section class="results" aria-label="Repository analysis">
         <div class="container">
-          <p class="demo-banner">
+          <!-- Shown until the first repository is analyzed -->
+          <div id="welcome-state" class="empty-state welcome-state">
+            <svg class="icon" aria-hidden="true">
+              <use href="#icon-book"></use>
+            </svg>
+            <h3>No repository analyzed yet</h3>
+            <p>
+              Paste a public GitHub repository link above and choose Analyze repository.
+              You'll see the project overview, README and CONTRIBUTING previews,
+              beginner-friendly issues, and all eight roadmap steps here.
+            </p>
+          </div>
+
+          <!-- Shown while the backend is fetching data from GitHub -->
+          <div id="loading-state" class="loading-state" hidden>
+            <span class="spinner" aria-hidden="true"></span>
+            <p id="loading-message" class="loading-message">Analyzing repository…</p>
+          </div>
+
+          <!-- Shown when the analysis could not be completed -->
+          <div id="error-state" class="empty-state error-state" hidden>
             <svg class="icon" aria-hidden="true">
               <use href="#icon-info"></use>
             </svg>
-            <span>
-              <strong>Preview mode:</strong> this page is showing sample data for design
-              review. Live GitHub analysis will be connected in a later step — nothing is
-              fetched from GitHub yet.
-            </span>
-          </p>
+            <h3>We couldn't analyze that repository</h3>
+            <p id="error-message"></p>
+          </div>
 
-          <!-- Repository Analyzer -->
-          <div id="repo-overview"></div>
+          <!-- Real analysis results, hidden until a request succeeds -->
+          <div id="results-content" hidden>
+            <!-- Repository Analyzer -->
+            <div id="repo-overview"></div>
 
-          <!-- Documentation Reader -->
-          <section class="results-section" aria-labelledby="docs-title">
-            <div class="section-heading">
-              <h2 id="docs-title">Documentation</h2>
-              <p>A quick plain-text look at the project's README and contribution guide.</p>
-            </div>
-            <div id="docs-grid" class="docs-grid"></div>
-          </section>
+            <!-- Documentation Reader -->
+            <section class="results-section" aria-labelledby="docs-title">
+              <div class="section-heading">
+                <h2 id="docs-title">Documentation</h2>
+                <p>A quick plain-text look at the project's README and contribution guide.</p>
+              </div>
+              <div id="docs-grid" class="docs-grid"></div>
+            </section>
 
-          <!-- Beginner Issue Finder -->
-          <section class="results-section" aria-labelledby="issues-title">
-            <div class="section-heading">
-              <h2 id="issues-title">Beginner-friendly issues</h2>
-              <p id="issues-summary"></p>
-            </div>
-            <div id="issues-list" class="issues-grid"></div>
-          </section>
+            <!-- Beginner Issue Finder -->
+            <section class="results-section" aria-labelledby="issues-title">
+              <div class="section-heading">
+                <h2 id="issues-title">Beginner-friendly issues</h2>
+                <p id="issues-summary"></p>
+              </div>
+              <div id="issues-list" class="issues-grid"></div>
+            </section>
 
-          <!-- Contribution Roadmap -->
-          <section class="results-section" aria-labelledby="roadmap-title">
-            <div class="section-heading">
-              <h2 id="roadmap-title">Your contribution roadmap</h2>
-              <p>
-                Eight small steps from your first look at the repository to your first
-                merged pull request.
-              </p>
-            </div>
-            <div class="card roadmap-card">
-              <ol id="roadmap-list" class="roadmap-list"></ol>
-            </div>
-          </section>
+            <!-- Contribution Roadmap -->
+            <section class="results-section" aria-labelledby="roadmap-title">
+              <div class="section-heading">
+                <h2 id="roadmap-title">Your contribution roadmap</h2>
+                <p>
+                  Eight small steps from your first look at the repository to your first
+                  merged pull request.
+                </p>
+              </div>
+              <div class="card roadmap-card">
+                <ol id="roadmap-list" class="roadmap-list"></ol>
+              </div>
+            </section>
+          </div>
         </div>
       </section>
     </main>

@@ -9,8 +9,9 @@ Built for **SOSC Technical Challenge 2**.
 
 ## Status
 
-Step 1 complete: the responsive page design renders a realistic sample repository
-from `public/sample-data.js`. The Analyze form is not wired to GitHub yet.
+Step 1 complete: the responsive page design was built, originally with a
+temporary sample repository for design review. Step 8 removed that sample file
+and connected the page to real analysis results.
 
 Step 2 complete: `src/url.js` turns a pasted GitHub link into an owner and
 repository name (or a friendly error), with unit tests in `tests/url.test.js`.
@@ -42,8 +43,20 @@ confirms the server is running, and `POST /api/analyze` accepts
 `{ "url": "https://github.com/owner/repo" }` and returns the repository,
 documentation, beginner-friendly issues, and roadmap from the existing
 functions. Errors use clear messages and suitable HTTP status codes.
-`tests/app.test.js` tests the routes offline with a fake GitHub. The page still
-shows the Step 1 sample data; connecting it to this API is a later step.
+`tests/app.test.js` tests the routes offline with a fake GitHub. The page was
+connected to this API in Step 8.
+
+Step 8 complete: `public/app.js` connects the Analyze form to `POST /api/analyze`
+without reloading the page. Before the first analysis the page shows a welcoming
+empty state, while a request runs it shows a loading indicator and disables the
+Analyze button, and failures show a friendly error message. Successful analyses
+render the real repository overview, README and CONTRIBUTING previews, actual
+beginner-friendly issues, and all eight roadmap steps. The browser never calls
+GitHub directly, validates every API response before rendering, and adds all
+repository text as plain text rather than HTML. The temporary
+`public/sample-data.js` file has been removed. Frontend tests in
+`tests/frontend*.test.js` use a small fake DOM and fake fetch, so they need no
+browser or internet connection.
 
 ## How to run
 

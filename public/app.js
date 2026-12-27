@@ -1,326 +1,158 @@
 // ============================================================================
-// Step 1: turns the sample analysis into the page you see.
+// public/app.js - connects the Analyze form to the ContributeGuide backend.
 //
-// This file does NOT talk to GitHub yet. The data comes from sample-data.js.
-// In Step 8 we swap that sample for the real /api/analyze response. The
-// render functions are already shaped for that data, so most of this stays.
+// The form sends { url } to POST /api/analyze and shows the real response.
+// Loading, success, empty, and error states all live in index.html; this file
+// only switches between them and keeps the button safe from double clicks.
 //
-// Safety: text from a repository (names, descriptions, README text, issue
-// titles) is untrusted. Every piece of text is added with textContent, which
-// always shows it as plain text. We never use innerHTML.
+// Browser JavaScript never calls GitHub directly and never imports sample data.
 // ============================================================================
 
-import { sampleAnalysis } from './sample-data.js';
+import { AnalysisError, MESSAGES, requestAnalysis } from './analysis.js';
+import { renderAnalysis } from './render.js';
 
-// ---------- Element helpers ----------
-
-// Create an element, give it a class name, and optionally add plain text.
-function createElement(tag, className, text) {
-  const element = document.createElement(tag);
-  if (className) element.className = className;
-  if (text !== undefined) element.textContent = text;
+function requireElement(doc, id) {
+  const element = doc.querySelector(`#${id}`);
+  if (!element) {
+    throw new Error(`ContributeGuide is missing the #${id} element.`);
+  }
   return element;
 }
 
-// Create an icon that reuses one of the <symbol> drawings in index.html.
-function createIcon(name) {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('class', 'icon');
-  svg.setAttribute('aria-hidden', 'true');
-  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-  use.setAttribute('href', `#icon-${name}`);
-  svg.append(use);
-  return svg;
-}
-
-// Create a link that opens a GitHub page in a new tab.
-function createExternalLink(url, text, className) {
-  const link = createElement('a', className, text);
-  link.href = url;
-  link.target = '_blank';
-  link.rel = 'noopener noreferrer';
-  return link;
-}
-
-// ---------- Formatting helpers ----------
-
-function formatNumber(value) {
-  return new Intl.NumberFormat('en-US').format(value); // 1284 -> "1,284"
-}
-
-function pluralize(count, singular) {
-  return `${count} ${count === 1 ? singular : singular + 's'}`;
-}
-
-// GitHub's language colours, so the little dot looks familiar.
-const LANGUAGE_COLORS = {
-  JavaScript: '#f1e05a',
-  TypeScript: '#3178c6',
-  Python: '#3572a5',
-  HTML: '#e34c26',
-  CSS: '#563d7c',
-  Java: '#b07219',
-  'C++': '#f34b7d',
-  Ruby: '#701516',
-  Go: '#00add8',
-};
-
-// Issue labels come from each repository, so we cannot know every name in
-// advance. A few common ones get a nice colour; anything else stays neutral.
-const LABEL_TONES = {
-  'good first issue': 'green',
-  'help wanted': 'purple',
-  documentation: 'blue',
-  bug: 'red',
-  enhancement: 'teal',
-  testing: 'amber',
-  frontend: 'indigo',
-};
-
-// ---------- Repository Analyzer ----------
-
-function renderRepoOverview(repo) {
-  const container = document.querySelector('#repo-overview');
-  container.replaceChildren();
-
-  const card = createElement('article', 'card repo-card');
-
-  // Top row: avatar + "owner / name" on the left, sample chip + button on the right.
-  const top = createElement('div', 'repo-top');
-
-  const identity = createElement('div', 'repo-identity');
-  const avatar = createElement('div', 'repo-avatar', repo.name.slice(0, 2).toUpperCase());
-  avatar.setAttribute('aria-hidden', 'true');
-
-  const nameHeading = createElement('h2', 'repo-name');
-  nameHeading.append(
-    createElement('span', 'repo-owner', `${repo.owner} /`),
-    document.createTextNode(` ${repo.name}`)
-  );
-  identity.append(avatar, nameHeading);
-
-  const actions = createElement('div', 'repo-actions');
-  actions.append(createElement('span', 'chip chip--sample', 'Sample data'));
-
-  const repoLink = createExternalLink(repo.htmlUrl, 'View on GitHub', 'button button--secondary');
-  repoLink.append(createIcon('arrow-up-right'));
-  actions.append(repoLink);
-
-  top.append(identity, actions);
-
-  // Description
-  const description = createElement('p', 'repo-description', repo.description);
-
-  // Stats: stars, language, license
-  const stats = createElement('ul', 'repo-stats');
-  stats.append(
-    createStat(createIcon('star'), formatNumber(repo.stars), 'stars'),
-    createLanguageStat(repo.language),
-    createStat(createIcon('scale'), repo.license || 'No license', 'license')
-  );
-
-  card.append(top, description, stats);
-  container.append(card);
-}
-
-// One stat pill: an icon (or coloured dot), a value, and a small label.
-function createStat(iconOrDot, value, label) {
-  const item = createElement('li', 'stat');
-  const text = createElement('span', 'stat-text');
-  text.append(
-    createElement('span', 'stat-value', value),
-    createElement('span', 'stat-label', label)
-  );
-  item.append(iconOrDot, text);
-  return item;
-}
-
-function createLanguageStat(language) {
-  const dot = createElement('span', 'language-dot');
-  dot.style.backgroundColor = LANGUAGE_COLORS[language] || '#64748b';
-  dot.setAttribute('aria-hidden', 'true');
-  return createStat(dot, language || 'Not specified', 'language');
-}
-
-// ---------- Documentation Reader ----------
-
-// Build one documentation card (README or CONTRIBUTING).
-function renderDocCard(doc, title, iconName) {
-  const card = createElement('article', 'card doc-card');
-
-  // Header: icon, title + path, found/not-found chip.
-  const header = createElement('div', 'doc-header');
-
-  const iconTile = createElement('span', 'icon-tile');
-  iconTile.append(createIcon(iconName));
-
-  const heading = createElement('div', 'doc-heading');
-  heading.append(
-    createElement('h3', 'doc-title', title),
-    createElement('p', 'doc-path', doc.found ? doc.path : 'No file found')
-  );
-
-  const status = createElement(
-    'span',
-    `chip ${doc.found ? 'chip--found' : 'chip--missing'}`,
-    doc.found ? 'Found' : 'Not found'
-  );
-
-  header.append(iconTile, heading, status);
-
-  // If the file is missing, say so kindly and stop here.
-  if (!doc.found) {
-    card.append(header, createElement('p', 'doc-empty', `No ${title} file was found in this repository.`));
-    return card;
+/**
+ * Start the page. Tests can pass a fake document and fake fetch; in the
+ * browser the real global document and fetch are used.
+ */
+export function initApp({
+  document: doc = globalThis.document,
+  fetchImpl = globalThis.fetch,
+} = {}) {
+  if (!doc) {
+    throw new Error('A document is required to start ContributeGuide.');
   }
 
-  // Plain-text preview. CSS keeps the line breaks and wraps long words.
-  const preview = createElement('div', 'doc-preview', doc.preview);
+  const form = requireElement(doc, 'analyze-form');
+  const input = requireElement(doc, 'repo-url');
+  const button = requireElement(doc, 'analyze-button');
+  const buttonLabel = requireElement(doc, 'analyze-button-label');
+  const formMessage = requireElement(doc, 'form-message');
+  const welcomeState = requireElement(doc, 'welcome-state');
+  const loadingState = requireElement(doc, 'loading-state');
+  const loadingMessage = requireElement(doc, 'loading-message');
+  const errorState = requireElement(doc, 'error-state');
+  const errorMessage = requireElement(doc, 'error-message');
+  const resultsContent = requireElement(doc, 'results-content');
 
-  // Footer with a link to the original file on GitHub.
-  const footer = createElement('div', 'doc-footer');
-  const fileLink = createExternalLink(doc.htmlUrl, `Open ${doc.path} on GitHub`, 'text-link');
-  fileLink.append(createIcon('arrow-up-right'));
-  footer.append(fileLink);
+  let isLoading = false;
 
-  card.append(header, preview, footer);
-  return card;
-}
-
-// ---------- Beginner Issue Finder ----------
-
-function renderIssues(issueData) {
-  const grid = document.querySelector('#issues-list');
-  const summary = document.querySelector('#issues-summary');
-  grid.replaceChildren();
-
-  const items = issueData.items;
-
-  if (items.length === 0) {
-    summary.textContent = `No open issues labeled "${issueData.labelUsed}" were found right now.`;
-    grid.append(
-      createEmptyState(
-        'issue',
-        'No beginner issues found',
-        `There are no open issues labeled "${issueData.labelUsed}" at the moment. You can still browse all issues on GitHub and ask maintainers where help is welcome.`
-      )
-    );
-    return;
+  // Show exactly one of: welcoming empty state, loading panel, error panel,
+  // or the real analysis results.
+  function showView(view) {
+    welcomeState.hidden = view !== 'welcome';
+    loadingState.hidden = view !== 'loading';
+    errorState.hidden = view !== 'error';
+    resultsContent.hidden = view !== 'results';
   }
 
-  summary.textContent = `${pluralize(items.length, 'open issue')} labeled "${issueData.labelUsed}" ready for new contributors.`;
-
-  for (const issue of items) {
-    grid.append(createIssueCard(issue));
-  }
-}
-
-function createIssueCard(issue) {
-  const card = createElement('article', 'card issue-card');
-
-  // Top row: issue number on the left, comment count on the right.
-  const meta = createElement('div', 'issue-meta');
-  meta.append(
-    createElement('span', 'issue-number', `#${issue.number}`),
-    createCommentCount(issue.comments)
-  );
-
-  // Title is a link to the issue on GitHub.
-  const title = createElement('h3', 'issue-title');
-  title.append(createExternalLink(issue.htmlUrl, issue.title));
-
-  // Labels, each coloured by its name.
-  const labelList = createElement('ul', 'label-list');
-  for (const label of issue.labels) {
-    const tone = LABEL_TONES[label.toLowerCase()] || 'neutral';
-    labelList.append(createElement('li', `issue-label issue-label--${tone}`, label));
-  }
-
-  // Footer link.
-  const footer = createElement('div', 'issue-footer');
-  const issueLink = createExternalLink(issue.htmlUrl, 'Open issue on GitHub', 'text-link');
-  issueLink.append(createIcon('arrow-up-right'));
-  footer.append(issueLink);
-
-  card.append(meta, title, labelList, footer);
-  return card;
-}
-
-function createCommentCount(count) {
-  const wrap = createElement('span', 'issue-comments');
-  wrap.append(createIcon('comment'), document.createTextNode(pluralize(count, 'comment')));
-  return wrap;
-}
-
-function createEmptyState(iconName, title, text) {
-  const box = createElement('div', 'empty-state');
-  box.append(
-    createIcon(iconName),
-    createElement('h3', '', title),
-    createElement('p', '', text)
-  );
-  return box;
-}
-
-// ---------- Contribution Roadmap ----------
-
-function renderRoadmap(steps) {
-  const list = document.querySelector('#roadmap-list');
-  list.replaceChildren();
-
-  steps.forEach((step, index) => {
-    const item = createElement('li', 'roadmap-step');
-
-    // The <ol> already tells screen readers the step number, so the big
-    // circle is hidden from them.
-    const number = createElement('span', 'roadmap-number', String(index + 1));
-    number.setAttribute('aria-hidden', 'true');
-
-    const content = createElement('div', 'roadmap-content');
-    content.append(
-      createElement('h3', 'roadmap-title', step.title),
-      createElement('p', 'roadmap-text', step.description)
-    );
-
-    if (step.link) {
-      const link = createExternalLink(step.link.url, step.link.label, 'text-link');
-      link.append(createIcon('arrow-up-right'));
-      content.append(link);
+  // The form message is the single accessible live region (role="status")
+  // for loading, success, and error announcements.
+  function setFormMessage(text, tone = 'info') {
+    if (!text) {
+      formMessage.hidden = true;
+      formMessage.textContent = '';
+      formMessage.className = 'form-message';
+      return;
     }
 
-    item.append(number, content);
-    list.append(item);
-  });
+    const toneClass =
+      tone === 'error'
+        ? ' form-message--error'
+        : tone === 'success'
+          ? ' form-message--success'
+          : '';
+    formMessage.hidden = false;
+    formMessage.className = `form-message${toneClass}`;
+    formMessage.textContent = text;
+  }
+
+  function setLoading(loading) {
+    isLoading = loading;
+    button.disabled = loading;
+    button.className = loading
+      ? 'button button--primary button--loading'
+      : 'button button--primary';
+    button.setAttribute('aria-busy', loading ? 'true' : 'false');
+    buttonLabel.textContent = loading ? 'Analyzing…' : 'Analyze repository';
+  }
+
+  function showError(message) {
+    errorMessage.textContent = message;
+    loadingMessage.textContent = '';
+    showView('error');
+    setFormMessage(message, 'error');
+  }
+
+  async function runAnalysis(url) {
+    setLoading(true);
+    loadingMessage.textContent = `Analyzing ${url}…`;
+    errorMessage.textContent = '';
+    showView('loading');
+    setFormMessage(
+      'Analyzing repository… This can take a few seconds while we read GitHub data.',
+      'info'
+    );
+
+    try {
+      const analysis = await requestAnalysis(url, fetchImpl);
+      renderAnalysis(doc, analysis);
+      loadingMessage.textContent = '';
+      showView('results');
+      setFormMessage(
+        `Analysis ready for ${analysis.repository.owner}/${analysis.repository.name}. Paste another repository link above to analyze a different project.`,
+        'success'
+      );
+    } catch (error) {
+      const message =
+        error instanceof AnalysisError ? error.message : MESSAGES.unexpected;
+      showError(message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  // Kept synchronous so an ignored submit returns undefined immediately. Only
+  // the first valid submission starts runAnalysis() and returns its promise.
+  function handleSubmit(event) {
+    if (event && typeof event.preventDefault === 'function') {
+      event.preventDefault();
+    }
+
+    // A second click or Enter press while the first request is running is
+    // ignored, so the API is only called once per analysis.
+    if (isLoading) return;
+
+    const typed = typeof input.value === 'string' ? input.value : '';
+    const url = typed.trim();
+
+    if (url === '') {
+      showError(MESSAGES.missingUrl);
+      if (typeof input.focus === 'function') input.focus();
+      return;
+    }
+
+    return runAnalysis(url);
+  }
+
+  showView('welcome');
+  setFormMessage('');
+  setLoading(false);
+  form.addEventListener('submit', handleSubmit);
+
+  return { form };
 }
 
-// ---------- Start the page ----------
-
-// Render one analysis object into the page. In Step 8, the real API response
-// will be passed here instead of sampleAnalysis.
-function renderAnalysis(analysis) {
-  renderRepoOverview(analysis.repo);
-
-  const docsGrid = document.querySelector('#docs-grid');
-  docsGrid.replaceChildren(
-    renderDocCard(analysis.readme, 'README', 'book'),
-    renderDocCard(analysis.contributing, 'CONTRIBUTING', 'file')
-  );
-
-  renderIssues(analysis.issues);
-  renderRoadmap(analysis.roadmap);
+// The browser runs the page as soon as this module loads. Node tests import
+// initApp() directly and pass their own fake document, so nothing runs there.
+if (typeof document !== 'undefined') {
+  initApp();
 }
-
-// Show the sample data straight away so the design can be reviewed.
-renderAnalysis(sampleAnalysis);
-
-// The Analyze button is not connected to GitHub yet. Instead of pretending,
-// we say clearly what is happening. The link is not sent anywhere.
-const form = document.querySelector('#analyze-form');
-const formMessage = document.querySelector('#form-message');
-
-form.addEventListener('submit', (event) => {
-  event.preventDefault(); // stop the browser from reloading the page
-  formMessage.textContent =
-    'This is a design preview, so the link was not sent anywhere. Live GitHub analysis will be connected in a later step.';
-  formMessage.hidden = false;
-});
